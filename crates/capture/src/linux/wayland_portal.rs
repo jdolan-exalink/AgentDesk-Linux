@@ -168,6 +168,9 @@ async fn open_portal_session_async() -> Result<Arc<PortalSessionState>, String> 
     .await
     .map_err(|e| e.to_string())?;
 
+    let rd_proxy = &rd_proxy;
+    let sc_proxy = &sc_proxy;
+
     // 1. CreateSession
     let tok1 = next_handle_token();
     let sess_tok = format!("ad_sess_{}_{}", std::process::id(), TOKEN_COUNTER.fetch_add(1, Ordering::Relaxed));
@@ -175,7 +178,7 @@ async fn open_portal_session_async() -> Result<Arc<PortalSessionState>, String> 
         let mut opts: HashMap<&str, Value<'_>> = HashMap::new();
         opts.insert("handle_token", Value::from(tok1.as_str()));
         opts.insert("session_handle_token", Value::from(sess_tok.as_str()));
-        rd_proxy.call("CreateSession", &(opts,))
+        async move { rd_proxy.call("CreateSession", &(opts,)).await }
     })
     .await?;
 
@@ -184,6 +187,7 @@ async fn open_portal_session_async() -> Result<Arc<PortalSessionState>, String> 
         .and_then(|v| v.downcast_ref::<zbus::zvariant::Str>().ok().map(|s| s.to_string()))
         .ok_or_else(|| "Portal no devolvió session_handle".to_string())?;
     let session_handle = OwnedObjectPath::try_from(session_str).map_err(|e| e.to_string())?;
+    let session_handle = &session_handle;
 
     // 2. SelectDevices (Keyboard=1 | Pointer=2 = 3, persist_mode=2)
     let tok2 = next_handle_token();
@@ -196,7 +200,7 @@ async fn open_portal_session_async() -> Result<Arc<PortalSessionState>, String> 
         if let Some(rtok) = saved_tok.as_deref() {
             opts.insert("restore_token", Value::from(rtok));
         }
-        rd_proxy.call("SelectDevices", &(session_handle.as_ref(), opts))
+        async move { rd_proxy.call("SelectDevices", &(session_handle.as_ref(), opts)).await }
     })
     .await?;
 
@@ -209,7 +213,7 @@ async fn open_portal_session_async() -> Result<Arc<PortalSessionState>, String> 
         opts.insert("multiple", Value::from(true));
         opts.insert("cursor_mode", Value::from(4u32));
         opts.insert("persist_mode", Value::from(2u32));
-        sc_proxy.call("SelectSources", &(session_handle.as_ref(), opts))
+        async move { sc_proxy.call("SelectSources", &(session_handle.as_ref(), opts)).await }
     })
     .await;
     if sc_res.is_err() {
@@ -221,7 +225,7 @@ async fn open_portal_session_async() -> Result<Arc<PortalSessionState>, String> 
             opts.insert("multiple", Value::from(true));
             opts.insert("cursor_mode", Value::from(2u32));
             opts.insert("persist_mode", Value::from(2u32));
-            sc_proxy.call("SelectSources", &(session_handle.as_ref(), opts))
+            async move { sc_proxy.call("SelectSources", &(session_handle.as_ref(), opts)).await }
         })
         .await?;
     }
@@ -231,7 +235,7 @@ async fn open_portal_session_async() -> Result<Arc<PortalSessionState>, String> 
     let res4 = portal_request(&conn, &tok4, || {
         let mut opts: HashMap<&str, Value<'_>> = HashMap::new();
         opts.insert("handle_token", Value::from(tok4.as_str()));
-        rd_proxy.call("Start", &(session_handle.as_ref(), "", opts))
+        async move { rd_proxy.call("Start", &(session_handle.as_ref(), "", opts)).await }
     })
     .await?;
 
@@ -281,7 +285,7 @@ async fn open_portal_session_async() -> Result<Arc<PortalSessionState>, String> 
 
     Ok(Arc::new(PortalSessionState {
         conn,
-        session_handle,
+        session_handle: session_handle.clone(),
         pw_fd,
         streams,
     }))
@@ -460,9 +464,12 @@ impl WaylandCapturer {
     pub fn try_new(monitor_idx: usize) -> Result<Self, String> {
         let session = ensure_portal_session()?;
         let idx = monitor_idx.min(session.streams.len().saturating_sub(1));
-        let stream_info = &session.streams[idx];
+        let (node_id, width, height) = {
+            let s = &session.streams[idx];
+            (s.node_id, s.width, s.height)
+        };
         let fd: RawFd = session.pw_fd.as_raw_fd();
-        let pw_stream = unsafe { ad_pw_stream_new(fd, stream_info.node_id) };
+        let pw_stream = unsafe { ad_pw_stream_new(fd, node_id) };
         if pw_stream.is_null() {
             return Err("No se pudo abrir el stream PipeWire".into());
         }
@@ -471,8 +478,8 @@ impl WaylandCapturer {
             pw_stream,
             monitor_idx: idx,
             last_seq: 0,
-            width: stream_info.width,
-            height: stream_info.height,
+            width,
+            height,
         })
     }
 
