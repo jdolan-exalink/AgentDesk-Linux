@@ -1,0 +1,37 @@
+[package]
+name = "agentdesk-linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "agentdesk"
+path = "src/main.rs"
+
+[dependencies]
+agentdesk-capture.workspace = true
+agentdesk-identity.workspace = true
+agentdesk-protocol.workspace = true
+agentdesk-rmm.workspace = true
+agentdesk-transport.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+hostname.workspace = true
+gpui-kit = "0.11.0"
+image.workspace = true
+ksni.workspace = true
+libc.workspace = true
+rand.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+uuid.workspace = true
+# Terminal SSH integrada (pestañas de servidores Linux).
+russh = { version = "0.65", default-features = false, features = ["ring", "rsa", "flate2"] }
+alacritty_terminal = "0.26"
